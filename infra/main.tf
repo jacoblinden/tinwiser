@@ -84,22 +84,22 @@ resource "google_storage_bucket_iam_member" "public_read" {
 # Upload landing page files to bucket
 # -----------------------------------------------------------------------------
 locals {
-  landing_path   = "${path.module}/../apps/landing"
-  landing_files  = fileset(local.landing_path, "**/*")
+  landing_path  = "${path.module}/../apps/landing"
+  landing_files = fileset(local.landing_path, "**/*")
   content_types = {
-    "html" = "text/html"
-    "css"  = "text/css"
-    "js"   = "application/javascript"
-    "json" = "application/json"
-    "png"  = "image/png"
-    "jpg"  = "image/jpeg"
-    "jpeg" = "image/jpeg"
-    "svg"  = "image/svg+xml"
-    "ico"  = "image/x-icon"
+    "html"  = "text/html"
+    "css"   = "text/css"
+    "js"    = "application/javascript"
+    "json"  = "application/json"
+    "png"   = "image/png"
+    "jpg"   = "image/jpeg"
+    "jpeg"  = "image/jpeg"
+    "svg"   = "image/svg+xml"
+    "ico"   = "image/x-icon"
     "woff2" = "font/woff2"
-    "woff" = "font/woff"
-    "txt"  = "text/plain; charset=utf-8"
-    "xml"  = "application/xml"
+    "woff"  = "font/woff"
+    "txt"   = "text/plain; charset=utf-8"
+    "xml"   = "application/xml"
   }
 }
 
@@ -276,7 +276,7 @@ resource "google_compute_global_forwarding_rule" "http_only" {
 }
 
 # -----------------------------------------------------------------------------
-# Cloud DNS - A records (when manage_dns = true, requires existing zone)
+# Cloud DNS records (when manage_dns = true, requires existing zone)
 # -----------------------------------------------------------------------------
 data "google_dns_managed_zone" "website" {
   count = var.manage_dns ? 1 : 0
@@ -307,4 +307,53 @@ resource "google_dns_record_set" "www" {
   rrdatas      = [google_compute_global_address.lb_ip.address]
 
   depends_on = [google_project_service.dns]
+}
+
+# Mail (Zoho): MX, SPF, DMARC and DKIM. Values match what Zoho issued; change
+# them only alongside the mail provider's settings.
+locals {
+  zoho_dkim_public_key = "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCSJ8FAwiPiiHL5piHLwqOzark3JacqkYk00f1ym1yFgrrdwH9wh3zxIIutnirCz4mfGBCA/SnYyzj6ztbpJGU7G/TuJIkgb0/jNCWcJiAq/KM1EysXq/H2utYkABu84xmU1wQc/jp7rze/By9hdn768yct4bQf2ssLe5gJNVb3kwIDAQAB"
+}
+
+resource "google_dns_record_set" "mx" {
+  count = var.manage_dns ? 1 : 0
+
+  name         = data.google_dns_managed_zone.website[0].dns_name
+  managed_zone = data.google_dns_managed_zone.website[0].name
+  type         = "MX"
+  ttl          = 300
+  rrdatas      = ["10 mx.zoho.eu.", "20 mx2.zoho.eu.", "50 mx3.zoho.eu."]
+}
+
+resource "google_dns_record_set" "root_txt" {
+  count = var.manage_dns ? 1 : 0
+
+  name         = data.google_dns_managed_zone.website[0].dns_name
+  managed_zone = data.google_dns_managed_zone.website[0].name
+  type         = "TXT"
+  ttl          = 300
+  rrdatas = [
+    "\"zoho-verification=zb34802896.zmverify.zoho.eu\"",
+    "\"v=spf1 include:zohomail.eu ~all\"",
+  ]
+}
+
+resource "google_dns_record_set" "dmarc" {
+  count = var.manage_dns ? 1 : 0
+
+  name         = "_dmarc.${data.google_dns_managed_zone.website[0].dns_name}"
+  managed_zone = data.google_dns_managed_zone.website[0].name
+  type         = "TXT"
+  ttl          = 300
+  rrdatas      = ["\"v=DMARC1; p=none; rua=mailto:hello@tinwiser.com\""]
+}
+
+resource "google_dns_record_set" "dkim" {
+  count = var.manage_dns ? 1 : 0
+
+  name         = "zmail._domainkey.${data.google_dns_managed_zone.website[0].dns_name}"
+  managed_zone = data.google_dns_managed_zone.website[0].name
+  type         = "TXT"
+  ttl          = 300
+  rrdatas      = ["\"v=DKIM1; k=rsa; p=${local.zoho_dkim_public_key}\""]
 }
